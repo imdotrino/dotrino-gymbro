@@ -9,5 +9,10 @@
   },
   "devDependencies": {
     "typescript": "5.9.3"
+  },
+  "dotrino": {
+    "site": "gymbro",
+    "dist": ".",
+    "build": "npm ci && npm run type-check"
   }
 }
