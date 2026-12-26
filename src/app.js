@@ -1,5 +1,8 @@
-// @ts-check
-// Lógica de GymBro Timer. Script clásico (no módulo): lo carga index.html al final del <body>.
+// Lógica de GymBro Timer. La carga src/main.js.
+import { createNotifications } from '@dotrino/notifications';
+import { LIM, attachStore, loadConfig, saveConfig, takeIncoming } from './config.js';
+import { MINE, missingFeatures } from './compat.js';
+import { t, translatePage } from './i18n.js';
 
 /**
  * El elemento con ese id. Todos existen en index.html: si falta uno, es un fallo del HTML.
@@ -13,32 +16,10 @@ const $ = id => {
 };
 
 /** @typedef {'prep' | 'work' | 'rest'} Phase */
-/** @typedef {'prep' | 'work' | 'rest' | 'rounds'} CfgKey */
-/** @typedef {Record<CfgKey, number>} Config */
+/** @typedef {import('./config.js').CfgKey} CfgKey */
 /** @typedef {{ phase: Phase, dur: number, round: number }} PhaseStep */
 
-/** @type {Config} */
-const DEF = { prep: 10, work: 30, rest: 15, rounds: 8 };
-const CFG_KEY = 'gymbro_cfg';
-/** @type {Record<CfgKey, { step: number, min: number, max: number }>} */
-const LIM = {
-  work:   { step: 5, min: 5, max: 900 },
-  rest:   { step: 5, min: 0, max: 900 },
-  prep:   { step: 5, min: 0, max: 60  },
-  rounds: { step: 1, min: 1, max: 99  }
-};
-
 let cfg = loadConfig();
-
-/** @returns {Config} */
-function loadConfig() {
-  try {
-    const d = JSON.parse(/** @type {string} */ (localStorage.getItem(CFG_KEY)));
-    if (d && typeof d === 'object') return { ...DEF, ...d };
-  } catch {}
-  return { ...DEF };
-}
-function saveConfig() { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
 
 // Estado del timer persistido. Todo se ancla a timestamps epoch (UTC) para
 // que el refresco —o cerrar y volver— descuente el tiempo real transcurrido.
@@ -83,15 +64,15 @@ function render() {
   // Tarjeta de entrenamiento (también muestra la preparación, que la precede)
   const cw = $('cardWork');
   if (T.phase === 'prep') {
-    $('labelWork').textContent = 'Preparación';
+    $('labelWork').textContent = t().prep;
     $('timeWork').textContent = fmt(T.remaining);
     cw.classList.add('active');
   } else if (T.phase === 'work') {
-    $('labelWork').textContent = 'Entrenamiento';
+    $('labelWork').textContent = t().work;
     $('timeWork').textContent = fmt(T.remaining);
     cw.classList.add('active');
   } else {
-    $('labelWork').textContent = 'Entrenamiento';
+    $('labelWork').textContent = t().work;
     $('timeWork').textContent = fmt(cfg.work);
     cw.classList.remove('active');
   }
@@ -110,17 +91,17 @@ function render() {
   const rb = $('roundBar');
   rb.classList.remove('done');
   if (T.finished) {
-    rb.textContent = `💪 ¡Completado! ${cfg.rounds} rondas`;
+    rb.textContent = t().done(cfg.rounds);
     rb.classList.add('done');
   } else if (T.phase === 'prep') {
-    rb.textContent = '¡Prepárate!';
+    rb.textContent = t().getReady;
   } else if (T.phase) {
-    rb.textContent = `Ronda ${T.round} / ${cfg.rounds}`;
+    rb.textContent = t().round(T.round, cfg.rounds);
   } else {
-    rb.textContent = 'Listo para entrenar';
+    rb.textContent = t().ready;
   }
 
-  $('btnPlay').innerHTML = T.running ? '⏸ Pausa' : (T.phase ? '▶ Seguir' : '▶ Iniciar');
+  $('btnPlay').textContent = T.running ? t().pause : (T.phase ? t().resume : t().start);
   $('btnPlay').classList.toggle('paused', T.running);
 }
 
@@ -160,11 +141,11 @@ function finishBeep() {
 function vibrate(ms) { if (navigator.vibrate) navigator.vibrate(ms); }
 
 // --- Notificaciones cuando la app NO está en foco ---
-// Delegadas al paquete compartido del ecosistema (window.__ccNotif, cableado
-// por el <script type="module"> del final). El disparo (SW / new Notification)
-// y el permiso los maneja el controlador común.
+// Delegadas al paquete compartido del ecosistema: el disparo (SW / new Notification)
+// y el permiso los maneja el controlador común. GymBro solo avisa el cambio de fase.
+const notifications = createNotifications({ storageKey: 'gymbro', categories: [], sound: false });
 async function requestNotifications() {
-  if (window.__ccNotif) await window.__ccNotif.requestPermission();
+  await notifications.requestPermission();
 }
 /**
  * @param {string} title
@@ -172,11 +153,12 @@ async function requestNotifications() {
  */
 async function notify(title, body) {
   if (!document.hidden) return; // solo si la app no está visible
-  if (!window.__ccNotif) return;
-  await window.__ccNotif.notify('phase', {
+  /** @type {import('@dotrino/notifications').NotifyOptions & { renotify: boolean, vibrate: number[] }} */
+  const options = {
     title, body, icon: 'icon-192.png', badge: 'icon-192.png',
     tag: 'gymbro', renotify: true, vibrate: [120, 60, 120]
-  });
+  };
+  await notifications.notify('phase', options);
 }
 
 // --- Wake lock para mantener la pantalla encendida ---
@@ -215,8 +197,8 @@ function enterPhase(f) {
   T.remaining = f.dur;
   phaseChangeBeep(f.phase);
   vibrate(f.phase === 'work' ? [120,60,120] : 80);
-  if (f.phase === 'work') notify('💪 ¡Entrenamiento!', `Ronda ${f.round} de ${cfg.rounds}`);
-  else if (f.phase === 'rest') notify('😮‍💨 Descanso', `Ronda ${f.round} de ${cfg.rounds}`);
+  if (f.phase === 'work') notify(t().notifyWork, t().notifyRound(f.round, cfg.rounds));
+  else if (f.phase === 'rest') notify(t().notifyRest, t().notifyRound(f.round, cfg.rounds));
   render();
   saveState();
 }
@@ -231,7 +213,7 @@ function finish() {
   releaseWakeLock();
   finishBeep();
   vibrate([200,100,200,100,300]);
-  notify('✅ ¡Sesión completada!', `${cfg.rounds} rondas terminadas 💪`);
+  notify(t().notifyDone, t().notifyDoneBody(cfg.rounds));
   render();
   saveState();
 }
@@ -267,7 +249,7 @@ function tick() {
 function start() {
   if (T.running) return;
   T.finished = false;
-  if (!T.phase) enterPhase(firstPhase());
+  if (!T.phase) { takeIncoming(); enterPhase(firstPhase()); }
   T.running = true;
   beep(700, 0.05, 0.2); // desbloquea audio en móviles
   requestNotifications();
@@ -295,6 +277,7 @@ function reset() {
   T.finished = false;
   releaseWakeLock();
   clearState();
+  takeIncoming();
   render();
 }
 function skip() {
@@ -313,7 +296,7 @@ function skip() {
 function adjustBase(key, dir) {
   const l = LIM[key];
   cfg[key] = Math.max(l.min, Math.min(l.max, cfg[key] + dir * l.step));
-  saveConfig();
+  saveConfig(cfg);
   render();
   paintSteppers();
 }
@@ -435,8 +418,32 @@ function restore() {
   saveState();
 }
 
+// --- Textos: todo lo que se lee, en el idioma en uso ---
+export function renderTexts() {
+  translatePage();
+  $('version').textContent = t().version(MINE.version);
+  // Solo con un navegador antiguo (§14): lo que le falta. Con uno al día no hay aviso.
+  const missing = missingFeatures();
+  $('notice').hidden = missing.length === 0;
+  $('notice').textContent = missing.length ? t().oldBrowser(missing.map(k => t()[k]).join(', ')) : '';
+  render();
+}
+
+/**
+ * El almacén de la cuenta, cuando abre. Con un entrenamiento en marcha no se cambian los tiempos.
+ * @param {import('@dotrino/store').Store} store
+ * @returns {Promise<void>}
+ */
+export function attachConfig(store) {
+  return attachStore(store, {
+    busy: () => T.phase !== null,
+    show: () => { cfg = loadConfig(); render(); paintSteppers(); }
+  });
+}
+
 // Estado inicial
 restore();
+renderTexts();
 
 // --- PWA: service worker (el botón Instalar lo maneja <dotrino-install>) ---
 if ('serviceWorker' in navigator) {

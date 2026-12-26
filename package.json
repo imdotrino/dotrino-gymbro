@@ -2,17 +2,34 @@
   "name": "dotrino-gymbro",
   "version": "1.0.0",
   "private": true,
-  "description": "GymBro Timer: timer por intervalos para el gimnasio (PWA vanilla, sin build).",
+  "type": "module",
+  "description": "GymBro Timer: timer por intervalos para el gimnasio (PWA, Vite sin framework).",
   "license": "MIT",
   "scripts": {
-    "type-check": "tsc --noEmit -p jsconfig.json"
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --port 8791 --host 127.0.0.1",
+    "test:e2e": "node test/gymbro.e2e.mjs",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@dotrino/compat": "0.5.1",
+    "@dotrino/identity": "0.138.0",
+    "@dotrino/install": "0.3.5",
+    "@dotrino/nav": "0.3.4",
+    "@dotrino/notifications": "0.6.0",
+    "@dotrino/store": "0.14.3",
+    "@dotrino/theme": "0.1.2",
+    "@dotrino/topbar": "0.17.3"
   },
   "devDependencies": {
-    "typescript": "5.9.3"
+    "@dotrino/prerender": "0.1.1",
+    "playwright": "1.62.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.8"
   },
   "dotrino": {
     "site": "gymbro",
-    "dist": ".",
-    "build": "npm ci && npm run type-check"
+    "dist": "dist"
   }
 }

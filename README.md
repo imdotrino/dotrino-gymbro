@@ -4,7 +4,38 @@
 
 Timer por intervalos para el gimnasio: define tu **tiempo de entrenamiento** y tu **tiempo de descanso**, el número de rondas y una cuenta atrás de preparación. Avisos sonoros en los últimos 3 segundos y al cambiar de fase, vibración, pantalla siempre encendida (wake lock) y funcionamiento sin conexión (PWA instalable). Parte del ecosistema [Dotrino](https://dotrino.github.io/dotrino/).
 
-La configuración (tiempos y rondas) vive solo en tu navegador (`localStorage`); nada se envía a ningún servidor.
+Está en español y en inglés: el idioma se cambia en la barra, sin recargar, y se recuerda.
+
+Tus tiempos y rondas se guardan en tu cuenta de Dotrino (`@dotrino/store`), con una copia en el navegador. El timer arranca de esa copia: funciona sin conexión y sin cuenta, y lo que cambies se sube cuando la cuenta se pueda abrir. Lo que llega de otro aparato no se aplica en mitad de un entrenamiento. La sesión en curso se queda solo en este navegador.
+
+## Desarrollo
+
+Vite sin framework. La forja construye y publica `dist/` con cada push a `main`.
+
+| Archivo | Qué hace |
+|---|---|
+| `index.html` | La página y su metadata |
+| `src/main.js` | Entrada: tema, estilos, componentes de Dotrino, idioma, cuenta y el «volver» |
+| `src/app.js` | El timer: fases, sonidos, avisos y la sesión en curso (`gymbro_state`) |
+| `src/config.js` | Los tiempos y rondas: la copia del navegador (`gymbro_cfg`, `gymbro_cfg_sync`) y la de la cuenta (hilo `gymbro.config`) |
+| `src/i18n.js` | Todos los textos, en español e inglés |
+| `src/compat.js` | La versión de la app (`@dotrino/compat`) y qué le falta a un navegador antiguo |
+| `src/styles.css` | Los estilos |
+| `public/` | Lo que se copia a la raíz: manifest, service worker, iconos, `og.jpg`, robots y sitemap |
+
+El build escribe en `dist/sw.js` la lista de archivos con hash, para que la app funcione sin conexión desde la primera visita. Si cambias lo que guarda el service worker, sube el número de `CACHE` en `public/sw.js`.
+
+```bash
+npm ci
+npm run dev
+npm run type-check
+npm run build
+npm run test:e2e   # después del build; necesita el Chromium de Playwright
+```
+
+La prueba usa el Chromium de Playwright sin ventana y sin salir a la red: la identidad y el almacén son sus páginas de verdad, servidas desde `node_modules`. Comprueba los dos idiomas a ancho de teléfono, el cambio de idioma en marcha, el uso sin conexión y sin cuenta, los tiempos que llegan de otro aparato, los topes de cada tiempo (también con un valor guardado fuera de ellos) y el aviso de navegador antiguo. También abre con la versión nueva los datos de la última versión sin build (commit `a58f53f`, leído del historial de git) y compara una sesión completa con ella.
+
+Cada parte se puede correr sola: `npm run test:e2e -- upgrade offline`. Las capturas quedan en `test-results/`.
 
 ## Filosofía
 

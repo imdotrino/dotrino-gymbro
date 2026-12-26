@@ -1,12 +1,15 @@
-const CACHE = 'gymbro-v10';
+const CACHE = 'gymbro-v11';
+// Los archivos con hash del build (JS, CSS y tipografías): los escribe vite.config.js en dist/sw.js.
+const BUILD_ASSETS = [];
 const ASSETS = [
   './',
   './index.html',
-  './app.js',
   './manifest.webmanifest',
+  './icon.svg',
   './icon-192.png',
   './icon-512.png',
-  './icon-maskable-512.png'
+  './icon-maskable-512.png',
+  ...BUILD_ASSETS
 ];
 
 self.addEventListener('install', e => {
