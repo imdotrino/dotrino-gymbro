@@ -212,6 +212,90 @@ async function sessions () {
   check('notifications in English', same(en.notices, ['💪 Workout! | Round 1 of 2', '😮‍💨 Rest | Round 1 of 2', '💪 Workout! | Round 2 of 2', '✅ Session complete! | 2 rounds finished 💪']), en.notices)
 }
 
+/** El móvil suspende los intervalos: al volver se pone al día por la hora real. */
+async function sleepingTimer () {
+  site.version = 'dist'
+  const setup = async (/** @type {object} */ cfg) => {
+    const made = await open({ account: false, serviceWorkers: 'block' })
+    await made.ctx.addInitScript(c => { if (window === top) localStorage.setItem('gymbro_cfg', JSON.stringify(c)) }, cfg)
+    await made.ctx.addInitScript(record)
+    await made.page.clock.install({ time: new Date('2026-12-23T12:00:00Z') })
+    await made.page.goto(site.url)
+    await ready(made.page)
+    await made.page.clock.pauseAt(new Date('2026-12-23T12:01:00Z'))
+    await tap(made.page, '#btnPlay')
+    await made.page.evaluate(() => {
+      const w = /** @type {any} */ (window)
+      w.__hidden = true
+      // El aviso inicial de la fase ya existía al pulsar Iniciar: solo cuenta lo que añade la vuelta.
+      w.__log.length = 0
+    })
+    return made
+  }
+  /** @param {Page} page */
+  const notifications = page => page.evaluate(() => /** @type {any[]} */ (window).__log
+    .filter(e => e[0] === 'notify').map(e => [e[1], e[2]]))
+
+  {
+    const { ctx, page, errors } = await setup({ prep: 0, work: 10, rest: 5, rounds: 3 })
+    await page.clock.fastForward(17000)
+    const s = await screen(page)
+    const { gymbro_state: state } = await stored(page)
+    check('after a suspension, every skipped phase is caught up by the real clock',
+      s.phase === 'phase-work' && s.bar === 'Ronda 2 / 3' && s.work === '00:08' &&
+      state.phase === 'work' && state.round === 2 && state.remaining === 8, { s, state })
+    check('and there is only one notice, for the phase it lands on',
+      same(await notifications(page), [['💪 ¡Entrenamiento!', 'Ronda 2 de 3']]), await notifications(page))
+    check('no page errors (sleeping timer)', errors.length === 0, errors)
+    await ctx.close()
+  }
+
+  {
+    const { ctx, page, errors } = await setup({ prep: 0, work: 10, rest: 5, rounds: 3 })
+    await page.clock.setSystemTime(new Date('2026-12-23T12:01:06Z'))
+    await tap(page, '#btnPlay')
+    const s = await screen(page)
+    const { gymbro_state: state } = await stored(page)
+    check('waking inside a phase keeps the real remaining time',
+      s.phase === 'phase-work' && s.work === '00:04' && s.play === '▶ Seguir', s)
+    check('pausing after a suspension saves the right time',
+      !state.running && state.phase === 'work' && state.round === 1 && state.remaining === 4, state)
+    check('no page errors (sleeping, less than a phase)', errors.length === 0, errors)
+    await ctx.close()
+  }
+
+  {
+    const { ctx, page, errors } = await setup({ prep: 0, work: 5, rest: 5, rounds: 2 })
+    await page.clock.fastForward(16000)
+    const s = await screen(page)
+    const { gymbro_state: state } = await stored(page)
+    check('a suspension past the end finishes the session',
+      s.phase === '' && s.bar === '💪 ¡Completado! 2 rondas' && s.play === '▶ Iniciar' &&
+      state.finished && !state.running && state.phase === null, { s, state })
+    check('and only announces the end',
+      same(await notifications(page), [['✅ ¡Sesión completada!', '2 rondas terminadas 💪']]), await notifications(page))
+    check('no page errors (sleeping until the end)', errors.length === 0, errors)
+    await ctx.close()
+  }
+
+  {
+    const events = (/** @type {Page} */ page) => page.evaluate(() => /** @type {any[]} */ (window).__log
+      .filter(e => e[0] === 'beep' || e[0] === 'notify').map(e => [e[0], e[1], e[2] ?? null]))
+    const run = async (/** @type {number} */ stepMs) => {
+      const { ctx, page, errors } = await setup({ prep: 0, work: 4, rest: 4, rounds: 2 })
+      for (let elapsed = 0; elapsed < 7000; elapsed += stepMs) await page.clock.fastForward(stepMs)
+      const log = await events(page)
+      await ctx.close()
+      return { log, errors }
+    }
+    const fine = await run(100)
+    const coarse = await run(1000)
+    check('one-second ticks keep the same beeps and notices as 100 ms ticks over two phases',
+      fine.errors.length === 0 && coarse.errors.length === 0 && same(coarse.log, fine.log),
+      { coarse: coarse.log, fine: fine.log })
+  }
+}
+
 const CFG = { prep: 20, work: 45, rest: 25, rounds: 5 }
 const paused = (/** @type {string} */ phase, /** @type {number} */ round, /** @type {number} */ remaining) => ({ phase, round, running: false, finished: false, phaseEndTs: 0, remaining })
 /** @type {Record<string, { state?: object, cfg?: object, config?: boolean, bar: Record<Lang, string>, play: Record<Lang, string> }>} */
@@ -548,7 +632,7 @@ function files () {
 
 // Cada proceso tiene su servidor y su navegador: se pueden correr varias partes a la vez.
 /** @type {Record<string, () => unknown>} */
-const PARTS = { files, 'phone-es': () => phone('es'), 'phone-en': () => phone('en'), language, sessions, upgrade, offline, account, 'limits-es': () => limits('es'), 'limits-en': () => limits('en'), browsers }
+const PARTS = { files, 'phone-es': () => phone('es'), 'phone-en': () => phone('en'), language, sessions, 'sleeping-timer': sleepingTimer, upgrade, offline, account, 'limits-es': () => limits('es'), 'limits-en': () => limits('en'), browsers }
 mkdirSync(OUT, { recursive: true })
 const wanted = process.argv.slice(2)
 try {

@@ -220,16 +220,27 @@ function finish() {
 
 // --- Bucle por tiempo real (robusto ante throttling) ---
 let phaseEndTs = 0;
+let lastTickTs = 0;
+const SUSPENDED_MS = 2500; // un salto mayor que un par de ticks (hasta 2,5 s) es una suspensión
 function stopTick() { if (T.tickId) { clearInterval(T.tickId); T.tickId = null; } }
 function startTick() {
   stopTick();
   phaseEndTs = Date.now() + T.remaining * 1000;
+  lastTickTs = Date.now();
   T.tickId = setInterval(tick, 100);
 }
 function activeTimeEl() { return T.phase === 'rest' ? $('timeRest') : $('timeWork'); }
 function tick() {
+  const nowTs = Date.now();
+  const gap = nowTs - lastTickTs;
+  lastTickTs = nowTs;
+  if (gap > SUSPENDED_MS) {
+    catchUp(true);
+    if (T.running) activeTimeEl().textContent = fmt(T.remaining);
+    return;
+  }
   const prev = Math.ceil(T.remaining);
-  T.remaining = (phaseEndTs - Date.now()) / 1000;
+  T.remaining = (phaseEndTs - nowTs) / 1000;
   const now = Math.ceil(T.remaining);
   const el = activeTimeEl();
   if (now !== prev && now <= 3 && now >= 1) {
@@ -259,6 +270,8 @@ function start() {
   saveState();
 }
 function pause() {
+  if (!T.running) return;
+  catchUp(true);
   if (!T.running) return;
   stopTick();
   T.running = false;
@@ -384,19 +397,31 @@ $('modalConfig').addEventListener('click', e => {
   if (e.target === $('modalConfig')) closeConfig();
 });
 
-// Pone al día el cronómetro tras un refresco: descuenta el tiempo real
-// (epoch/UTC) transcurrido y avanza por las fases que hayan vencido mientras
-// la página estuvo cerrada, sin emitir sonidos por las fases saltadas.
-function catchUp() {
+// Pone al día el cronómetro por la hora real (epoch/UTC): descuenta el tiempo
+// transcurrido y avanza por las fases vencidas. Con `announce`, avisa una sola
+// vez de la fase en la que queda (no por cada fase saltada).
+function catchUp(announce = false) {
   const now = Date.now();
+  let skipped = 0;
   while (T.running && T.phase && now >= phaseEndTs) {
     const next = nextPhase();
     if (!next) { finish(); return; }
     T.phase = next.phase;
     T.round = next.round;
     phaseEndTs += next.dur * 1000;
+    skipped++;
   }
-  if (T.running) T.remaining = (phaseEndTs - now) / 1000;
+  if (T.running) {
+    T.remaining = (phaseEndTs - now) / 1000;
+    if (announce && skipped > 0 && T.phase) {
+      phaseChangeBeep(T.phase);
+      vibrate(T.phase === 'work' ? [120,60,120] : 80);
+      if (T.phase === 'work') notify(t().notifyWork, t().notifyRound(T.round, cfg.rounds));
+      else if (T.phase === 'rest') notify(t().notifyRest, t().notifyRound(T.round, cfg.rounds));
+      render();
+      saveState();
+    }
+  }
 }
 
 function restore() {

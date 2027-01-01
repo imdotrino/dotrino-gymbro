@@ -33,7 +33,7 @@ npm run build
 npm run test:e2e   # después del build; necesita el Chromium de Playwright
 ```
 
-La prueba usa el Chromium de Playwright sin ventana y sin salir a la red: la identidad y el almacén son sus páginas de verdad, servidas desde `node_modules`. Comprueba los dos idiomas a ancho de teléfono, el cambio de idioma en marcha, el uso sin conexión y sin cuenta, los tiempos que llegan de otro aparato, los topes de cada tiempo (también con un valor guardado fuera de ellos) y el aviso de navegador antiguo. También abre con la versión nueva los datos de la última versión sin build (commit `a58f53f`, leído del historial de git) y compara una sesión completa con ella.
+La prueba usa el Chromium de Playwright sin ventana y sin salir a la red: la identidad y el almacén son sus páginas de verdad, servidas desde `node_modules`. Comprueba los dos idiomas a ancho de teléfono, el cambio de idioma en marcha, el uso sin conexión y sin cuenta, los tiempos que llegan de otro aparato, los topes de cada tiempo (también con un valor guardado fuera de ellos), el aviso de navegador antiguo y que al volver de una suspensión el cronómetro se ponga al día por la hora real. También abre con la versión nueva los datos de la última versión sin build (commit `a58f53f`, leído del historial de git) y compara una sesión completa con ella.
 
 Cada parte se puede correr sola: `npm run test:e2e -- upgrade offline`. Las capturas quedan en `test-results/`.
 
